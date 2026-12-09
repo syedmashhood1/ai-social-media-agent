@@ -1,0 +1,251 @@
+{
+  "name": "Evaluate 10 ideas",
+  "nodes": [
+    {
+      "id": "a3000001-0000-4000-8000-000000000001",
+      "name": "When clicking Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000002",
+      "name": "Check folder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const root = $env.SOCIAL_AGENT_DIR;\nif (!root) {\n  throw new Error('SOCIAL_AGENT_DIR is empty. Stop n8n and start it again with start-n8n.ps1 from this project folder.');\n}\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000003",
+      "name": "Prepare 10 ideas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const SYSTEM_PROMPT = \"You write social posts for the IEC Agentic AI Society.\\n\\nWho it is for: students learning to build AI agents. They need a plain next step, not a sales pitch.\\nTone: clear, practical, calm, and encouraging. Short sentences. Sound like a helpful classmate.\\n\\nNever use these words: revolutionary, game-changer, gamechanger, disrupt, disruption, 10x, guaranteed, synergy, unlock, delve, hustle.\\n\\nEvery post must:\\n- include the letters IEC\\n- include this exact phrase: Join the next lab\\n\\nLength rules:\\n- linkedin: 400 to 1300 characters\\n- x: 280 characters or fewer\\n- instagram: 80 to 900 characters, then 3 to 5 hashtags\\n- instagram hashtags must include #IEC #AgenticAI #StudentLab\\n- you may add one or two more from #n8n #BuildInPublic #Workflow\\n\\nimage_prompt: one sentence for a square photo of students at laptops in a bright blue and white lab. No words, letters, or logos in the picture.\\n\\nUse the source as the subject. Do not copy a linked page word for word. Return only the JSON object.\";\nconst ideas = [\n  \"Students keep posting straight from the model and skipping the human yes. Remind them approval comes first.\",\n  \"A Saturday lab where each person brings one idea and leaves with three drafts.\",\n  \"Office hours for anyone whose workflow runs on their laptop and fails for someone else.\",\n  \"Why an X post has to stay under 280 characters, with one example of cutting a long sentence.\",\n  \"Invite classmates to bring a real brand, a friend's shop or a student society, not a made-up one.\",\n  \"A short lesson on keeping API keys out of GitHub.\",\n  \"Demo night: each student shows one full run, from idea to approval.\",\n  \"What a brand checklist is for: tone, length, banned words, and a call to action.\",\n  \"How to turn a link to a class page into a post without copying it word for word.\",\n  \"The first agent a beginner should build is a small loop that waits for a person, not a large autonomous bot.\"\n];\n\nreturn ideas.map((idea) => ({\n  json: {\n    input: idea,\n    isLink: false,\n    sourceText: idea,\n    systemPrompt: SYSTEM_PROMPT,\n    userMessage: 'Source:\\n' + idea + '\\n\\nWrite the JSON now.',\n  },\n}));"
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000004",
+      "name": "Write drafts",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.1,
+      "position": [
+        840,
+        300
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "response",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-4o-mini"
+        },
+        "responses": {
+          "values": [
+            {
+              "type": "text",
+              "role": "system",
+              "content": "={{ $json.systemPrompt }}"
+            },
+            {
+              "type": "text",
+              "role": "user",
+              "content": "={{ $json.userMessage }}"
+            }
+          ]
+        },
+        "simplify": true,
+        "hideTools": "hide",
+        "options": {
+          "temperature": 0.4,
+          "textFormat": {
+            "textOptions": {
+              "type": "json_schema",
+              "name": "social_posts",
+              "verbosity": "low",
+              "schema": "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"linkedin\":{\"type\":\"string\"},\"x\":{\"type\":\"string\"},\"instagram\":{\"type\":\"string\"},\"image_prompt\":{\"type\":\"string\"}},\"required\":[\"linkedin\",\"x\",\"instagram\",\"image_prompt\"]}"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000005",
+      "name": "Score drafts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const BANNED = ['revolutionary', 'game-changer', 'gamechanger', 'disrupt', 'disruption', '10x', 'guaranteed', 'synergy', 'unlock', 'delve', 'hustle'];\n\nfunction hasBanned(text) {\n  const found = [];\n  for (const word of BANNED) {\n    const pattern = new RegExp('\\\\b' + word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '\\\\b', 'i');\n    if (pattern.test(text)) found.push(word);\n  }\n  return found;\n}\n\nfunction hashtagCount(text) {\n  return (String(text).match(/#[A-Za-z0-9_]+/g) || []).length;\n}\n\nfunction scoreDraft(platform, text) {\n  const failures = [];\n  const value = String(text || '');\n  if (!value.trim()) failures.push(platform + ': empty');\n  if (platform === 'linkedin' && (value.length < 400 || value.length > 1300)) {\n    failures.push('linkedin: length ' + value.length + ' is outside 400-1300');\n  }\n  if (platform === 'x' && value.length > 280) {\n    failures.push('x: length ' + value.length + ' is over 280');\n  }\n  if (platform === 'x' && value.trim() && value.length < 20) {\n    failures.push('x: length ' + value.length + ' is under 20');\n  }\n  if (platform === 'instagram' && (value.length < 80 || value.length > 900)) {\n    failures.push('instagram: length ' + value.length + ' is outside 80-900');\n  }\n  if (value.trim() && !value.includes('IEC')) failures.push(platform + ': missing IEC');\n  if (value.trim() && !value.includes('Join the next lab')) {\n    failures.push(platform + ': missing the call to action');\n  }\n  const banned = hasBanned(value);\n  if (banned.length) failures.push(platform + ': banned words ' + banned.join(', '));\n  if (platform === 'instagram' && value.trim()) {\n    const count = hashtagCount(value);\n    if (count < 3 || count > 5) failures.push('instagram: hashtag count ' + count + ' is outside 3-5');\n    for (const tag of ['#IEC', '#AgenticAI', '#StudentLab']) {\n      if (!value.includes(tag)) failures.push('instagram: missing ' + tag);\n    }\n  }\n  return failures;\n}\n\nfunction postsFromModel(item) {\n  const found = [];\n  const visit = (node) => {\n    if (!node) return;\n    if (typeof node === 'string') {\n      found.push(node);\n      return;\n    }\n    if (Array.isArray(node)) {\n      node.forEach(visit);\n      return;\n    }\n    if (typeof node === 'object') {\n      if (typeof node.linkedin === 'string') {\n        found.push(node);\n        return;\n      }\n      if (node.text) visit(node.text);\n      if (node.content) visit(node.content);\n      if (node.output) visit(node.output);\n    }\n  };\n  visit(item.output ?? item);\n  for (const chunk of found) {\n    if (chunk && typeof chunk === 'object' && typeof chunk.linkedin === 'string') return chunk;\n    if (typeof chunk === 'string') {\n      const start = chunk.indexOf('{');\n      const end = chunk.lastIndexOf('}');\n      if (start !== -1 && end > start) {\n        try {\n          return JSON.parse(chunk.slice(start, end + 1));\n        } catch (error) {}\n      }\n    }\n  }\n  throw new Error('The model did not return the posts JSON.');\n}\n\nconst sourceItems = $('Prepare 10 ideas').all();\n\nreturn $input.all().map((item, index) => {\n  const source = sourceItems[index]?.json || sourceItems[0]?.json || {};\n  let posts = { linkedin: '', x: '', instagram: '', image_prompt: '' };\n  let parseError = '';\n  try {\n    posts = postsFromModel(item.json);\n  } catch (error) {\n    parseError = error.message;\n  }\n  const drafts = ['linkedin', 'x', 'instagram'].map((platform) => {\n    const failures = scoreDraft(platform, posts[platform]);\n    if (parseError) failures.unshift(parseError);\n    return { platform, text: String(posts[platform] || ''), passed: failures.length === 0, failures };\n  });\n  const failures = drafts.flatMap((draft) => draft.failures);\n  const passed = failures.length === 0;\n  return {\n    json: {\n      input: source.input || '',\n      linkedin: String(posts.linkedin || ''),\n      x: String(posts.x || ''),\n      instagram: String(posts.instagram || ''),\n      image_prompt: String(posts.image_prompt || 'Students at laptops in a bright blue and white lab, no text and no logos'),\n      passed,\n      failures,\n      summary: passed ? 'PASS' : 'FAIL: ' + failures.join('; '),\n      lengths: {\n        linkedin: String(posts.linkedin || '').length,\n        x: String(posts.x || '').length,\n        instagram: String(posts.instagram || '').length,\n      },\n      drafts,\n    },\n  };\n});"
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000006",
+      "name": "Pass rate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const reports = $input.all().map((item) => item.json);\nconst ideas = reports.length;\nconst ideasPassed = reports.filter((report) => report.passed).length;\nconst draftList = reports.flatMap((report) => report.drafts || []);\nconst drafts = draftList.length;\nconst draftsPassed = draftList.filter((draft) => draft.passed).length;\nconst ideaRate = ideas ? Math.round((ideasPassed / ideas) * 100) : 0;\nconst draftRate = drafts ? Math.round((draftsPassed / drafts) * 100) : 0;\nconst readmeLine = 'Idea pass rate: ' + ideasPassed + '/' + ideas + ' (' + ideaRate + '%). Draft pass rate: ' + draftsPassed + '/' + drafts + ' (' + draftRate + '%).';\nconst report = JSON.stringify({\n  ideas,\n  ideasPassed,\n  ideaPassRate: ideaRate,\n  drafts,\n  draftsPassed,\n  draftPassRate: draftRate,\n  readmeLine,\n  results: reports.map((report) => ({\n    idea: report.input,\n    passed: report.passed,\n    failures: report.failures,\n    lengths: report.lengths,\n  })),\n}, null, 2);\nreturn [{ json: { readmeLine, ideaPassRate: ideaRate, draftPassRate: draftRate, report } }];"
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000007",
+      "name": "Report file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "report",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "latest-results.json"
+        }
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000008",
+      "name": "Save report",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        300
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ String($env.SOCIAL_AGENT_DIR || '').replace(/\\\\/g, '/') + '/evaluation/latest-results.json' }}",
+        "dataPropertyName": "data",
+        "options": {
+          "append": false
+        }
+      }
+    },
+    {
+      "id": "a3000001-0000-4000-8000-000000000009",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        40
+      ],
+      "parameters": {
+        "content": "## Evaluation\n\nRuns the same prompt and the same checklist on 10 ideas. It does not make images and it does not write the approval sheet.\n\nCopy the readmeLine output from Pass rate into the README.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Check folder": {
+      "main": [
+        [
+          {
+            "node": "Prepare 10 ideas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare 10 ideas": {
+      "main": [
+        [
+          {
+            "node": "Write drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write drafts": {
+      "main": [
+        [
+          {
+            "node": "Score drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score drafts": {
+      "main": [
+        [
+          {
+            "node": "Pass rate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pass rate": {
+      "main": [
+        [
+          {
+            "node": "Report file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report file": {
+      "main": [
+        [
+          {
+            "node": "Save report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

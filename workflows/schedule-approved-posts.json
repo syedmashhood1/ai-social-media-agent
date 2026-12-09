@@ -1,0 +1,195 @@
+{
+  "name": "Schedule approved posts",
+  "nodes": [
+    {
+      "id": "a2000001-0000-4000-8000-000000000001",
+      "name": "When clicking Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000002",
+      "name": "Check folder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const root = $env.SOCIAL_AGENT_DIR;\nif (!root) {\n  throw new Error('SOCIAL_AGENT_DIR is empty. Stop n8n and start it again with start-n8n.ps1 from this project folder.');\n}\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000003",
+      "name": "Read approval sheet",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        560,
+        300
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{ String($env.SOCIAL_AGENT_DIR || '').replace(/\\\\/g, '/') + '/data/approval-sheet.csv' }}",
+        "options": {
+          "fileExtension": "csv",
+          "mimeType": "text/csv"
+        }
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000004",
+      "name": "Parse sheet",
+      "type": "n8n-nodes-base.spreadsheetFile",
+      "typeVersion": 2,
+      "position": [
+        840,
+        300
+      ],
+      "parameters": {
+        "operation": "fromFile",
+        "fileFormat": "csv",
+        "binaryPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000005",
+      "name": "Keep yes rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all()\n  .map((item) => item.json)\n  .filter((row) => String(row.decision || '').trim().toLowerCase() === 'yes');\n\nreturn rows.map((row) => ({\n  json: {\n    id: row.id,\n    idea: row.idea,\n    linkedin: row.linkedin,\n    x: row.x,\n    instagram: row.instagram,\n    image_url: row.image_url,\n    checklist: row.checklist,\n    failures: row.failures,\n    decision: row.decision,\n    saved_at: row.saved_at,\n    scheduled_at: new Date().toISOString(),\n  },\n}));"
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000006",
+      "name": "Approved rows to CSV",
+      "type": "n8n-nodes-base.spreadsheetFile",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        300
+      ],
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "csv",
+        "binaryPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000007",
+      "name": "Write scheduled sheet",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ String($env.SOCIAL_AGENT_DIR || '').replace(/\\\\/g, '/') + '/data/scheduled-posts.csv' }}",
+        "dataPropertyName": "data",
+        "options": {
+          "append": false
+        }
+      }
+    },
+    {
+      "id": "a2000001-0000-4000-8000-000000000008",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        40
+      ],
+      "parameters": {
+        "content": "## Schedule gate\n\nThis workflow reads data/approval-sheet.csv and writes data/scheduled-posts.csv.\n\nOnly rows whose decision cell is yes are copied. A blank cell or no does not get scheduled.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Check folder": {
+      "main": [
+        [
+          {
+            "node": "Read approval sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read approval sheet": {
+      "main": [
+        [
+          {
+            "node": "Parse sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse sheet": {
+      "main": [
+        [
+          {
+            "node": "Keep yes rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep yes rows": {
+      "main": [
+        [
+          {
+            "node": "Approved rows to CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved rows to CSV": {
+      "main": [
+        [
+          {
+            "node": "Write scheduled sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

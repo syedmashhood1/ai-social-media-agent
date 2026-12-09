@@ -1,0 +1,6 @@
+.env
+.env.*
+*.pem
+credentials*
+.n8n/
+node_modules/
